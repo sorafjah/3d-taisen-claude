@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>3D対戦ゲーム</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; background: #000; font-family: 'Segoe UI', Arial, sans-serif; touch-action: none; }
+canvas { display: block; }
+
+/* HUD */
+#hud {
+  position: fixed; top: 0; left: 0; width: 100%; padding: 16px 24px;
+  display: flex; justify-content: space-between; align-items: flex-start;
+  pointer-events: none; z-index: 10;
+}
+.hp-container {
+  width: 260px; background: rgba(0,0,0,0.6); border-radius: 12px;
+  padding: 10px 14px; backdrop-filter: blur(4px);
+}
+.hp-label { font-size: 14px; font-weight: bold; margin-bottom: 4px; }
+.player-label { color: #4fc3f7; }
+.enemy-label { color: #ef5350; }
+.hp-bar-bg {
+  width: 100%; height: 18px; background: #333; border-radius: 9px;
+  overflow: hidden; position: relative;
+}
+.hp-bar {
+  height: 100%; border-radius: 9px; transition: width 0.3s ease;
+}
+.hp-bar.player { background: linear-gradient(90deg, #1565c0, #42a5f5); }
+.hp-bar.enemy { background: linear-gradient(90deg, #c62828, #ef5350); }
+.hp-text {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; color: #fff; font-weight: bold; text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+}
+
+/* Result overlay */
+#result {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  display: none; justify-content: center; align-items: center;
+  background: rgba(0,0,0,0.7); z-index: 20; flex-direction: column;
+}
+#result.show { display: flex; }
+#result h1 {
+  font-size: 64px; margin-bottom: 24px;
+  text-shadow: 0 0 40px currentColor;
+}
+#result.win h1 { color: #42a5f5; }
+#result.lose h1 { color: #ef5350; }
+#restart-btn {
+  padding: 16px 48px; font-size: 22px; font-weight: bold;
+  border: none; border-radius: 12px; cursor: pointer;
+  background: linear-gradient(135deg, #667eea, #764ba2);
+  color: #fff; pointer-events: all;
+  box-shadow: 0 4px 20px rgba(102,126,234,0.5);
+  transition: transform 0.15s;
+}
+#restart-btn:hover { transform: scale(1.05); }
+#restart-btn:active { transform: scale(0.97); }
+
+/* Mobile controls */
+#mobile-controls {
+  position: fixed; bottom: 0; left: 0; width: 100%; height: 40%;
+  display: none; z-index: 10; pointer-events: none;
+}
+#mobile-controls.show { display: flex; }
+#move-zone {
+  width: 50%; height: 100%; pointer-events: all;
+  position: relative;
+}
+#attack-zone {
+  width: 50%; height: 100%; pointer-events: all;
+  display: flex; justify-content: center; align-items: center;
+}
+#attack-btn {
+  width: 100px; height: 100px; border-radius: 50%;
+  background: rgba(255,60,60,0.4); border: 3px solid rgba(255,100,100,0.7);
+  color: #fff; font-size: 16px; font-weight: bold;
+  display: flex; justify-content: center; align-items: center;
+  pointer-events: all;
+}
+#joystick-base {
+  width: 120px; height: 120px; border-radius: 50%;
+  background: rgba(255,255,255,0.15); border: 2px solid rgba(255,255,255,0.3);
+  position: absolute; bottom: 40px; left: 40px;
+  display: flex; justify-content: center; align-items: center;
+}
+#joystick-knob {
+  width: 50px; height: 50px; border-radius: 50%;
+  background: rgba(255,255,255,0.5);
+}
+
+/* Instructions */
+#instructions {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  color: rgba(255,255,255,0.5); font-size: 12px;
+  pointer-events: none; z-index: 10; text-align: center;
+}
+
+@media (max-width: 768px) {
+  .hp-container { width: 42%; padding: 6px 10px; }
+  .hp-label { font-size: 11px; }
+  .hp-bar-bg { height: 14px; }
+  .hp-text { font-size: 9px; }
+  #result h1 { font-size: 40px; }
+  #restart-btn { padding: 12px 36px; font-size: 18px; }
+  #instructions { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hp-container">
+    <div class="hp-label player-label">PLAYER</div>
+    <div class="hp-bar-bg">
+      <div class="hp-bar player" id="player-hp" style="width:100%"></div>
+      <div class="hp-text" id="player-hp-text">100 / 100</div>
+    </div>
+  </div>
+  <div class="hp-container">
+    <div class="hp-label enemy-label" style="text-align:right">ENEMY AI</div>
+    <div class="hp-bar-bg">
+      <div class="hp-bar enemy" id="enemy-hp" style="width:100%"></div>
+      <div class="hp-text" id="enemy-hp-text">100 / 100</div>
+    </div>
+  </div>
+</div>
+
+<!-- Result overlay -->
+<div id="result">
+  <h1 id="result-text"></h1>
+  <button id="restart-btn">RESTART</button>
+</div>
+
+<!-- Mobile controls -->
+<div id="mobile-controls">
+  <div id="move-zone">
+    <div id="joystick-base">
+      <div id="joystick-knob"></div>
+    </div>
+  </div>
+  <div id="attack-zone">
+    <div id="attack-btn">ATTACK</div>
+  </div>
+</div>
+
+<div id="instructions">WASD / Arrow keys: Move &nbsp;|&nbsp; Space: Attack</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ============================================================
+// Game Config
+// ============================================================
+const CONFIG = {
+  ARENA_SIZE: 30,
+  WALL_HEIGHT: 3,
+  MAX_HP: 100,
+  ATTACK_DAMAGE: 12,
+  ATTACK_RANGE: 2.5,
+  ATTACK_COOLDOWN: 0.5,
+  PLAYER_SPEED: 8,
+  AI_SPEED: 5,
+  AI_ATTACK_RANGE: 2.8,
+  AI_CHASE_RANGE: 20,
+  CAMERA_HEIGHT: 12,
+  CAMERA_DISTANCE: 14,
+};
+
+// ============================================================
+// Three.js Setup
+// ============================================================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e);
+scene.fog = new THREE.Fog(0x1a1a2e, 25, 55);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// Lights
+const ambientLight = new THREE.AmbientLight(0x404060, 0.6);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(10, 20, 10);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.width = 1024;
+dirLight.shadow.mapSize.height = 1024;
+dirLight.shadow.camera.near = 0.5;
+dirLight.shadow.camera.far = 60;
+dirLight.shadow.camera.left = -20;
+dirLight.shadow.camera.right = 20;
+dirLight.shadow.camera.top = 20;
+dirLight.shadow.camera.bottom = -20;
+scene.add(dirLight);
+
+const pointLight1 = new THREE.PointLight(0x4466ff, 0.5, 30);
+pointLight1.position.set(-10, 8, -10);
+scene.add(pointLight1);
+
+const pointLight2 = new THREE.PointLight(0xff4444, 0.5, 30);
+pointLight2.position.set(10, 8, 10);
+scene.add(pointLight2);
+
+// ============================================================
+// Arena
+// ============================================================
+function createArena() {
+  const size = CONFIG.ARENA_SIZE;
+
+  // Floor
+  const floorGeo = new THREE.PlaneGeometry(size, size);
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2a4a,
+    roughness: 0.8,
+    metalness: 0.2,
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // Grid lines on floor
+  const gridHelper = new THREE.GridHelper(size, 30, 0x3a3a5a, 0x3a3a5a);
+  gridHelper.position.y = 0.01;
+  scene.add(gridHelper);
+
+  // Walls
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x4a4a6a,
+    roughness: 0.6,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.6,
+  });
+  const half = size / 2;
+  const h = CONFIG.WALL_HEIGHT;
+
+  const wallPositions = [
+    { pos: [0, h / 2, -half], scale: [size, h, 0.3] },
+    { pos: [0, h / 2, half], scale: [size, h, 0.3] },
+    { pos: [-half, h / 2, 0], scale: [0.3, h, size] },
+    { pos: [half, h / 2, 0], scale: [0.3, h, size] },
+  ];
+
+  wallPositions.forEach(w => {
+    const geo = new THREE.BoxGeometry(w.scale[0], w.scale[1], w.scale[2]);
+    const mesh = new THREE.Mesh(geo, wallMat);
+    mesh.position.set(...w.pos);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  });
+
+  // Corner pillars
+  const pillarGeo = new THREE.CylinderGeometry(0.5, 0.5, h + 1, 8);
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x6a6a8a, metalness: 0.5 });
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([x, z]) => {
+    const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+    pillar.position.set(x * half, (h + 1) / 2, z * half);
+    pillar.castShadow = true;
+    scene.add(pillar);
+  });
+}
+
+// ============================================================
+// Character Factory
+// ============================================================
+function createCharacter(color, emissiveColor) {
+  const group = new THREE.Group();
+
+  // Body
+  const bodyGeo = new THREE.CylinderGeometry(0.4, 0.5, 1.2, 8);
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: color,
+    emissive: emissiveColor,
+    emissiveIntensity: 0.3,
+    roughness: 0.4,
+    metalness: 0.6,
+  });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.9;
+  body.castShadow = true;
+  group.add(body);
+
+  // Head
+  const headGeo = new THREE.SphereGeometry(0.35, 8, 8);
+  const head = new THREE.Mesh(headGeo, bodyMat);
+  head.position.y = 1.85;
+  head.castShadow = true;
+  group.add(head);
+
+  // Eyes
+  const eyeGeo = new THREE.SphereGeometry(0.07, 6, 6);
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.8 });
+  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+  leftEye.position.set(-0.12, 1.9, 0.3);
+  group.add(leftEye);
+  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+  rightEye.position.set(0.12, 1.9, 0.3);
+  group.add(rightEye);
+
+  // Arms
+  const armGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.6, 6);
+  const leftArm = new THREE.Mesh(armGeo, bodyMat);
+  leftArm.position.set(-0.6, 1.0, 0);
+  leftArm.rotation.z = 0.3;
+  leftArm.castShadow = true;
+  group.add(leftArm);
+  const rightArm = new THREE.Mesh(armGeo, bodyMat);
+  rightArm.position.set(0.6, 1.0, 0);
+  rightArm.rotation.z = -0.3;
+  rightArm.castShadow = true;
+  group.add(rightArm);
+  group.userData.rightArm = rightArm;
+
+  // Attack indicator (sword / weapon)
+  const swordGeo = new THREE.BoxGeometry(0.08, 0.8, 0.08);
+  const swordMat = new THREE.MeshStandardMaterial({
+    color: 0xcccccc,
+    emissive: emissiveColor,
+    emissiveIntensity: 0.2,
+    metalness: 0.9,
+    roughness: 0.1,
+  });
+  const sword = new THREE.Mesh(swordGeo, swordMat);
+  sword.position.set(0.6, 0.5, 0.3);
+  sword.visible = false;
+  group.add(sword);
+  group.userData.sword = sword;
+
+  scene.add(group);
+  return group;
+}
+
+// ============================================================
+// Effects
+// ============================================================
+function createHitEffect(position, color) {
+  const count = 12;
+  const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const velocities = [];
+
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = position.x;
+    positions[i * 3 + 1] = position.y + 1;
+    positions[i * 3 + 2] = position.z;
+    velocities.push({
+      x: (Math.random() - 0.5) * 6,
+      y: Math.random() * 5 + 2,
+      z: (Math.random() - 0.5) * 6,
+    });
+  }
+
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({ color: color, size: 0.2, transparent: true });
+  const points = new THREE.Points(geometry, material);
+  scene.add(points);
+
+  return { points, velocities, life: 1.0 };
+}
+
+const effects = [];
+
+function updateEffects(dt) {
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const e = effects[i];
+    e.life -= dt * 2;
+    if (e.life <= 0) {
+      scene.remove(e.points);
+      e.points.geometry.dispose();
+      e.points.material.dispose();
+      effects.splice(i, 1);
+      continue;
+    }
+    e.points.material.opacity = e.life;
+    const pos = e.points.geometry.attributes.position.array;
+    for (let j = 0; j < e.velocities.length; j++) {
+      pos[j * 3] += e.velocities[j].x * dt;
+      pos[j * 3 + 1] += e.velocities[j].y * dt;
+      pos[j * 3 + 2] += e.velocities[j].z * dt;
+      e.velocities[j].y -= 9.8 * dt;
+    }
+    e.points.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+// ============================================================
+// Game State
+// ============================================================
+let gameState = {
+  playerHP: CONFIG.MAX_HP,
+  enemyHP: CONFIG.MAX_HP,
+  playerAttackCooldown: 0,
+  enemyAttackCooldown: 0,
+  gameOver: false,
+  playerVelocity: new THREE.Vector3(),
+};
+
+const keys = {};
+let mobileMove = { x: 0, z: 0 };
+let mobileAttack = false;
+
+// ============================================================
+// Initialize Game Objects
+// ============================================================
+createArena();
+const player = createCharacter(0x1565c0, 0x2244aa);
+const enemy = createCharacter(0xc62828, 0xaa2222);
+
+function resetGame() {
+  player.position.set(-8, 0, 0);
+  player.rotation.y = 0;
+  enemy.position.set(8, 0, 0);
+  enemy.rotation.y = Math.PI;
+
+  gameState = {
+    playerHP: CONFIG.MAX_HP,
+    enemyHP: CONFIG.MAX_HP,
+    playerAttackCooldown: 0,
+    enemyAttackCooldown: 0,
+    gameOver: false,
+    playerVelocity: new THREE.Vector3(),
+  };
+
+  updateHPBars();
+  document.getElementById('result').className = '';
+
+  // Clear effects
+  effects.forEach(e => {
+    scene.remove(e.points);
+    e.points.geometry.dispose();
+    e.points.material.dispose();
+  });
+  effects.length = 0;
+}
+
+resetGame();
+
+// ============================================================
+// HP Bars
+// ============================================================
+function updateHPBars() {
+  const pPct = Math.max(0, gameState.playerHP / CONFIG.MAX_HP * 100);
+  const ePct = Math.max(0, gameState.enemyHP / CONFIG.MAX_HP * 100);
+  document.getElementById('player-hp').style.width = pPct + '%';
+  document.getElementById('enemy-hp').style.width = ePct + '%';
+  document.getElementById('player-hp-text').textContent =
+    Math.max(0, Math.ceil(gameState.playerHP)) + ' / ' + CONFIG.MAX_HP;
+  document.getElementById('enemy-hp-text').textContent =
+    Math.max(0, Math.ceil(gameState.enemyHP)) + ' / ' + CONFIG.MAX_HP;
+}
+
+// ============================================================
+// Attack Logic
+// ============================================================
+function performAttack(attacker, target, isPlayer) {
+  const dist = attacker.position.distanceTo(target.position);
+  const range = isPlayer ? CONFIG.ATTACK_RANGE : CONFIG.AI_ATTACK_RANGE;
+
+  // Animation: show sword briefly
+  attacker.userData.sword.visible = true;
+  const arm = attacker.userData.rightArm;
+  arm.rotation.x = -Math.PI / 2;
+  setTimeout(() => {
+    attacker.userData.sword.visible = false;
+    arm.rotation.x = 0;
+  }, 200);
+
+  if (dist <= range) {
+    if (isPlayer) {
+      gameState.enemyHP -= CONFIG.ATTACK_DAMAGE;
+      effects.push(createHitEffect(target.position, 0xff4444));
+    } else {
+      gameState.playerHP -= CONFIG.ATTACK_DAMAGE;
+      effects.push(createHitEffect(target.position, 0x4444ff));
+    }
+    updateHPBars();
+    checkGameOver();
+  }
+}
+
+function checkGameOver() {
+  if (gameState.playerHP <= 0) {
+    gameState.gameOver = true;
+    const el = document.getElementById('result');
+    el.className = 'show lose';
+    document.getElementById('result-text').textContent = 'YOU LOSE';
+  } else if (gameState.enemyHP <= 0) {
+    gameState.gameOver = true;
+    const el = document.getElementById('result');
+    el.className = 'show win';
+    document.getElementById('result-text').textContent = 'YOU WIN!';
+  }
+}
+
+// ============================================================
+// AI Behavior
+// ============================================================
+let aiState = 'chase';
+let aiTimer = 0;
+let aiStrafeDir = 1;
+
+function updateAI(dt) {
+  if (gameState.gameOver) return;
+
+  gameState.enemyAttackCooldown -= dt;
+  aiTimer += dt;
+
+  const toPlayer = new THREE.Vector3().subVectors(player.position, enemy.position);
+  const dist = toPlayer.length();
+  toPlayer.normalize();
+
+  // Face player
+  const angle = Math.atan2(toPlayer.x, toPlayer.z);
+  enemy.rotation.y = angle;
+
+  // State machine
+  if (dist > CONFIG.AI_CHASE_RANGE) {
+    aiState = 'idle';
+  } else if (dist > CONFIG.AI_ATTACK_RANGE + 0.5) {
+    aiState = 'chase';
+  } else {
+    aiState = 'attack';
+  }
+
+  switch (aiState) {
+    case 'chase': {
+      const moveDir = toPlayer.clone();
+      // Add slight zigzag
+      if (aiTimer > 1.5) {
+        aiTimer = 0;
+        aiStrafeDir *= -1;
+      }
+      const strafe = new THREE.Vector3(-toPlayer.z, 0, toPlayer.x).multiplyScalar(aiStrafeDir * 0.3);
+      moveDir.add(strafe).normalize();
+
+      enemy.position.x += moveDir.x * CONFIG.AI_SPEED * dt;
+      enemy.position.z += moveDir.z * CONFIG.AI_SPEED * dt;
+      break;
+    }
+    case 'attack': {
+      // Slow circle around player
+      const strafe2 = new THREE.Vector3(-toPlayer.z, 0, toPlayer.x);
+      enemy.position.x += strafe2.x * CONFIG.AI_SPEED * 0.3 * dt;
+      enemy.position.z += strafe2.z * CONFIG.AI_SPEED * 0.3 * dt;
+
+      if (gameState.enemyAttackCooldown <= 0) {
+        performAttack(enemy, player, false);
+        gameState.enemyAttackCooldown = CONFIG.ATTACK_COOLDOWN + Math.random() * 0.5;
+      }
+      break;
+    }
+  }
+
+  // Keep in arena
+  clampToArena(enemy.position);
+}
+
+// ============================================================
+// Player Movement
+// ============================================================
+function updatePlayer(dt) {
+  if (gameState.gameOver) return;
+
+  gameState.playerAttackCooldown -= dt;
+
+  let moveX = 0, moveZ = 0;
+
+  // Keyboard
+  if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+  if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+  if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+
+  // Mobile joystick
+  moveX += mobileMove.x;
+  moveZ += mobileMove.z;
+
+  // Normalize
+  const len = Math.sqrt(moveX * moveX + moveZ * moveZ);
+  if (len > 0) {
+    moveX /= len;
+    moveZ /= len;
+    player.rotation.y = Math.atan2(moveX, moveZ);
+  }
+
+  player.position.x += moveX * CONFIG.PLAYER_SPEED * dt;
+  player.position.z += moveZ * CONFIG.PLAYER_SPEED * dt;
+
+  // Bobbing animation when moving
+  if (len > 0) {
+    player.position.y = Math.abs(Math.sin(Date.now() * 0.008)) * 0.15;
+  } else {
+    player.position.y *= 0.9;
+  }
+
+  // Attack input
+  if ((keys['Space'] || mobileAttack) && gameState.playerAttackCooldown <= 0) {
+    performAttack(player, enemy, true);
+    gameState.playerAttackCooldown = CONFIG.ATTACK_COOLDOWN;
+    mobileAttack = false;
+  }
+
+  clampToArena(player.position);
+}
+
+function clampToArena(pos) {
+  const half = CONFIG.ARENA_SIZE / 2 - 1;
+  pos.x = Math.max(-half, Math.min(half, pos.x));
+  pos.z = Math.max(-half, Math.min(half, pos.z));
+}
+
+// ============================================================
+// Camera
+// ============================================================
+function updateCamera() {
+  const targetPos = player.position.clone();
+  targetPos.y += CONFIG.CAMERA_HEIGHT;
+  targetPos.z += CONFIG.CAMERA_DISTANCE;
+
+  camera.position.lerp(targetPos, 0.05);
+  const lookAt = player.position.clone();
+  lookAt.y += 1;
+  camera.lookAt(lookAt);
+}
+
+// ============================================================
+// Input Handling
+// ============================================================
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  e.preventDefault();
+});
+document.addEventListener('keyup', e => {
+  keys[e.code] = false;
+});
+
+// Mobile detection
+const isMobile = /Android|iPhone|iPad|iPod|webOS/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints && navigator.maxTouchPoints > 1);
+
+if (isMobile) {
+  document.getElementById('mobile-controls').classList.add('show');
+  document.getElementById('instructions').style.display = 'none';
+}
+
+// Virtual joystick
+const joystickBase = document.getElementById('joystick-base');
+const joystickKnob = document.getElementById('joystick-knob');
+const moveZone = document.getElementById('move-zone');
+let joystickTouch = null;
+const joystickCenter = { x: 0, y: 0 };
+const joystickRadius = 50;
+
+moveZone.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const touch = e.changedTouches[0];
+  joystickTouch = touch.identifier;
+  const rect = joystickBase.getBoundingClientRect();
+  joystickCenter.x = rect.left + rect.width / 2;
+  joystickCenter.y = rect.top + rect.height / 2;
+}, { passive: false });
+
+moveZone.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const touch = e.changedTouches[i];
+    if (touch.identifier === joystickTouch) {
+      let dx = touch.clientX - joystickCenter.x;
+      let dy = touch.clientY - joystickCenter.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > joystickRadius) {
+        dx = dx / dist * joystickRadius;
+        dy = dy / dist * joystickRadius;
+      }
+      joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      mobileMove.x = dx / joystickRadius;
+      mobileMove.z = dy / joystickRadius;
+    }
+  }
+}, { passive: false });
+
+moveZone.addEventListener('touchend', e => {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    if (e.changedTouches[i].identifier === joystickTouch) {
+      joystickTouch = null;
+      joystickKnob.style.transform = 'translate(0, 0)';
+      mobileMove.x = 0;
+      mobileMove.z = 0;
+    }
+  }
+});
+
+// Attack button
+const attackZone = document.getElementById('attack-zone');
+attackZone.addEventListener('touchstart', e => {
+  e.preventDefault();
+  mobileAttack = true;
+}, { passive: false });
+
+// Restart
+document.getElementById('restart-btn').addEventListener('click', resetGame);
+document.getElementById('restart-btn').addEventListener('touchstart', e => {
+  e.preventDefault();
+  resetGame();
+}, { passive: false });
+
+// ============================================================
+// Game Loop
+// ============================================================
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  updatePlayer(dt);
+  updateAI(dt);
+  updateCamera();
+  updateEffects(dt);
+
+  // Enemy bobbing
+  if (!gameState.gameOver) {
+    enemy.position.y = Math.abs(Math.sin(Date.now() * 0.006)) * 0.1;
+  }
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// ============================================================
+// Resize
+// ============================================================
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
